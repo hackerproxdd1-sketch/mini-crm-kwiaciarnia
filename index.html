@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mini-CRM dla kwiaciarni</title>
+<style>
+:root{--ink:#17302a;--mute:#5a6f69;--line:#d5dfdb;--bg:#f1f5f3;--card:#fff;--main:#1d5c4b;--soft:#e0ece7;--alert:#a8324a;--alert-bg:#fae9ec}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--card);border-radius:6px;padding:7px 13px}
+button:hover{border-color:var(--main)}
+button.main{background:var(--main);border-color:var(--main);color:#fff}
+button.danger{color:var(--alert)}
+:focus-visible{outline:3px solid #69b39d;outline-offset:2px}
+header{background:var(--ink);color:#fff}
+.bar{max-width:1120px;margin:auto;padding:0 20px;display:flex;align-items:center;gap:28px;flex-wrap:wrap}
+.bar strong{font-size:17px;padding:14px 0}
+nav{display:flex;gap:4px}
+nav button{background:none;border:0;border-bottom:3px solid transparent;border-radius:0;color:#c9dad4;padding:14px 12px 11px}
+nav button[aria-current=page]{color:#fff;border-color:#8fd0bb}
+main{max-width:1120px;margin:auto;padding:26px 20px 60px}
+h1{font-size:25px;margin:0;line-height:1.2}h2{font-size:17px;margin:0 0 12px}
+.head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px}
+.sum{color:var(--mute);margin:4px 0 0}
+.two{display:grid;grid-template-columns:3fr 2fr;gap:28px;align-items:start}
+.two>*{min-width:0}
+.list{background:var(--card);border:1px solid var(--line);border-radius:8px}
+.item{padding:13px 16px;border-top:1px solid var(--line);display:flex;gap:14px;align-items:flex-start}
+.item:first-child{border-top:0}
+.item .grow{flex:1;min-width:0;overflow-wrap:anywhere}
+.item time{font-weight:600;min-width:48px;font-variant-numeric:tabular-nums}
+.mute{color:var(--mute);font-size:14px}
+.late{color:var(--alert);font-weight:600}
+.acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.acts button{padding:4px 10px;font-size:14px}
+.day{margin:22px 0 8px;font-weight:600}.day:first-child{margin-top:0}
+.tools{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+input,select,textarea{border:1px solid #b9c8c2;border-radius:6px;padding:7px 10px;background:#fff;max-width:100%}
+.tools input{flex:1;min-width:200px}
+.scroll{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;min-width:720px}
+th,td{text-align:left;padding:10px 14px;border-top:1px solid var(--line);vertical-align:top}
+thead th{border:0;color:var(--mute);font-weight:600;font-size:14px}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.link{border:0;background:none;padding:0;color:var(--main);text-decoration:underline;text-align:left;font-weight:600}
+select.st{padding:4px 8px;background:var(--soft);border-color:transparent}
+.empty{padding:26px 16px;color:var(--mute)}
+dialog{border:0;border-radius:10px;padding:24px;width:min(560px,calc(100vw - 24px));color:var(--ink);max-height:92vh;overflow:auto}
+dialog::backdrop{background:#17302a99}
+.form{display:grid;grid-template-columns:1fr 1fr;gap:12px 16px}
+.form label{display:grid;gap:4px;font-size:14px;font-weight:600;align-content:start;min-width:0}
+.form label>*{font-weight:400;font-size:15px;width:100%}.full{grid-column:1/-1}
+.foot{display:flex;justify-content:flex-end;gap:10px;margin-top:20px;flex-wrap:wrap}.foot .danger{margin-right:auto}
+#toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:6px;visibility:hidden}
+#toast.on{visibility:visible}
+#err{color:var(--alert);margin:12px 0 0}
+@media(max-width:760px){.two,.form{grid-template-columns:1fr}.bar{gap:0 20px}nav{width:100%;overflow-x:auto}}
+</style>
+</head>
+<body>
+<header><div class="bar"><strong>Mini-CRM dla kwiaciarni</strong>
+<nav aria-label="Widoki"><button data-view="today">Dziś</button><button data-view="orders">Zamówienia</button><button data-view="clients">Klienci</button><button data-view="data">Dane</button></nav></div></header>
+<main id="app"></main>
+<dialog id="dlg" aria-labelledby="dlgTitle"></dialog>
+<div id="toast" role="status"></div>
+<script>
+'use strict';
+// ---------- Dane ----------
+const KEY='mini-crm-v1';
+const STATUSES=['Nowe','W realizacji','Gotowe','Dostarczone','Anulowane'];
+const CLOSED=['Dostarczone','Anulowane'];
+const AHEAD=14; // ile dni wcześniej przypominać o okazji
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const plus=n=>{const d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()+n);return iso(d)};
+const parse=s=>new Date(s+'T12:00:00');
+const nice=s=>parse(s).toLocaleDateString('pl-PL',{weekday:'long',day:'numeric',month:'long'});
+const short=s=>parse(s).toLocaleDateString('pl-PL',{day:'2-digit',month:'2-digit',year:'numeric'});
+const daysTo=s=>Math.round((parse(s)-parse(plus(0)))/864e5);
+const money=n=>Number(n||0).toLocaleString('pl-PL',{style:'currency',currency:'PLN'});
+const when=n=>n===0?'dzisiaj':n===1?'jutro':`za ${n} dni`;
+
+function demo(){
+  const c=(id,name,phone,address,occName,occDate,notes)=>({id,name,phone,email:'',address,occName,occDate,notes});
+  const past=(n,y)=>{const d=parse(plus(n));d.setFullYear(d.getFullYear()-y);return iso(d)};
+  const o=(clientId,item,price,n,time,status)=>({id:uid(),clientId,item,price,date:plus(n),time,status,address:'',notes:''});
+  return {clients:[
+    c('a','Anna Przykładowa','500 000 001','ul. Testowa 1, Lublin','Rocznica ślubu',past(5,6),'Lubi piwonie, bez lilii (alergia).'),
+    c('b','Piotr Demo','500 000 002','ul. Wzorcowa 12/4, Lublin','Urodziny żony',past(11,34),'Prosi o dołączenie bileciku.'),
+    c('c','Hotel Przykład','500 000 003','ul. Pokazowa 8, Lublin','','','Stałe zamówienie na recepcję, faktura.'),
+    c('d','Maria Testowa','500 000 004','ul. Modelowa 3, Świdnik','Imieniny mamy',past(40,1),'')],
+   orders:[o('c','Kompozycja na recepcję',320,0,'09:00','Gotowe'),o('a','Bukiet z eustom',180,0,'14:30','W realizacji'),
+    o('d','Flower box, róże',240,1,'11:00','Nowe'),o('c','Dekoracja sali, 6 stołów',900,4,'08:00','Nowe'),
+    o('b','Bukiet mieszany',150,-1,'16:00','Gotowe'),o('a','Bukiet z piwonii',210,-20,'12:00','Dostarczone')],done:{}};
+}
+// Porządkuje dane wczytane z pliku lub pamięci; odrzuca wszystko, co nie ma właściwej postaci.
+function clean(x){
+  if(!x||!Array.isArray(x.clients)||!Array.isArray(x.orders))throw Error('To nie jest kopia danych z tego CRM-u.');
+  const t=v=>typeof v==='string'||typeof v==='number'?String(v):'';
+  const day=v=>/^\d{4}-\d{2}-\d{2}$/.test(v)&&!isNaN(parse(v))?v:'';
+  const clients=x.clients.filter(c=>c&&t(c.id)&&t(c.name)).map(c=>({id:t(c.id),name:t(c.name),phone:t(c.phone),email:t(c.email),address:t(c.address),occName:t(c.occName),occDate:day(c.occDate),notes:t(c.notes)}));
+  const ids=new Set(clients.map(c=>c.id));
+  const orders=x.orders.filter(o=>o&&t(o.id)&&ids.has(t(o.clientId))&&day(o.date)).map(o=>({id:t(o.id),clientId:t(o.clientId),item:t(o.item),price:Math.max(0,Number(o.price)||0),date:o.date,time:/^\d\d:\d\d$/.test(o.time)?o.time:'',address:t(o.address),notes:t(o.notes),status:STATUSES.includes(o.status)?o.status:'Nowe'}));
+  const done={};for(const k of Object.keys(x.done||{}))done[k]=true;
+  return {clients,orders,done};
+}
+let db,view='today',filter={q:'',st:'open'},clientQ='';
+try{const s=localStorage.getItem(KEY);db=s?clean(JSON.parse(s)):demo()}catch(e){db=demo()}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){toast('Nie udało się zapisać. Pobierz kopię w zakładce Dane.')}render()}
+const client=id=>db.clients.find(c=>c.id===id);
+const byDate=(a,b)=>(a.date+(a.time||'99')).localeCompare(b.date+(b.time||'99'));
+
+// ---------- Przypomnienia ----------
+function nextOccasion(date){ // najbliższa rocznica daty, licząc od dziś
+  const [,m,d]=date.split('-').map(Number),y=new Date().getFullYear();
+  const make=yr=>iso(new Date(yr,m-1,Math.min(d,new Date(yr,m,0).getDate()),12));
+  return make(y)>=plus(0)?make(y):make(y+1);
+}
+function reminders(){
+  const out=[],today=plus(0);
+  for(const o of db.orders){
+    if(CLOSED.includes(o.status))continue;
+    if(o.date<today)out.push({rank:0,late:true,title:`Po terminie: ${o.item}`,text:`${client(o.clientId).name}, termin ${short(o.date)}`,order:o.id});
+    else if(o.status==='Nowe'&&daysTo(o.date)<=1)out.push({rank:1,title:`Do rozpoczęcia: ${o.item}`,text:`${client(o.clientId).name}, dostawa ${when(daysTo(o.date))}`,order:o.id});
+  }
+  for(const c of db.clients){
+    if(!c.occDate)continue;
+    const date=nextOccasion(c.occDate),n=daysTo(date),key=`${c.id}:${date}`;
+    if(n>AHEAD||db.done[key])continue;
+    out.push({rank:2+n,title:`${c.occName||'Okazja'}: ${c.name}`,text:`${nice(date)} (${when(n)})`,client:c.id,key});
+  }
+  return out.sort((a,b)=>a.rank-b.rank);
+}
+function message(c){
+  const occ=(c.occName||'ważna okazja').toLowerCase(),date=parse(nextOccasion(c.occDate)).toLocaleDateString('pl-PL',{day:'numeric',month:'long'});
+  return `Dzień dobry, zbliża się ${date}, a w naszych notatkach mamy zapisane: ${occ}. Chętnie przygotujemy bukiet i dostarczymy go pod wskazany adres. Czy mamy zaproponować coś na ten dzień? Pozdrawiamy, kwiaciarnia`;
+}
+function prompt(c){ // bez nazwiska, telefonu i adresu klienta
+  const bought=db.orders.filter(o=>o.clientId===c.id&&o.status!=='Anulowane').map(o=>o.item).join(', ')||'brak';
+  return `Napisz krótką, uprzejmą wiadomość SMS (maks. 300 znaków) od kwiaciarni do stałego klienta.\nOkazja: ${c.occName||'ważna data'}, ${short(nextOccasion(c.occDate))}.\nWcześniejsze zamówienia: ${bought}.\nUwagi: ${c.notes||'brak'}\nZaproponuj jeden konkretny bukiet pasujący do uwag. Nie podawaj ceny i nie zwracaj się po imieniu.`;
+}
+
+// ---------- Widoki ----------
+const orderRow=o=>`<div class="item"><time>${esc(o.time)||'–'}</time><div class="grow"><button class="link" data-order="${esc(o.id)}">${esc(o.item)}</button><div>${esc(client(o.clientId).name)}</div><div class="mute">${esc(o.address||client(o.clientId).address||'odbiór w kwiaciarni')}</div></div>${statusSelect(o)}</div>`;
+const statusSelect=o=>`<select class="st" data-status="${esc(o.id)}" aria-label="Status: ${esc(o.item)}">${STATUSES.map(s=>`<option${s===o.status?' selected':''}>${s}</option>`).join('')}</select>`;
+const views={
+ today(){
+  const act=db.orders.filter(o=>o.status!=='Anulowane'&&o.date>=plus(0)&&o.date<=plus(6)).sort(byDate);
+  const days=[...new Set([plus(0),...act.map(o=>o.date)])],rem=reminders();
+  return `<div class="head"><div><h1>Dziś, ${nice(plus(0))}</h1><p class="sum">Dostawy na dziś: ${act.filter(o=>o.date===plus(0)).length}. Wartość zamówień na 7 dni: ${money(act.reduce((s,o)=>s+o.price,0))}.</p></div><button class="main" data-new="order">Dodaj zamówienie</button></div>
+  <div class="two"><section><h2>Dostawy na najbliższe 7 dni</h2>${days.map(d=>{const l=act.filter(o=>o.date===d);return `<div class="day">${d===plus(0)?'Dzisiaj':d===plus(1)?'Jutro':nice(d)}</div><div class="list">${l.map(orderRow).join('')||'<div class="empty">Brak dostaw na dziś.</div>'}</div>`}).join('')}</section>
+  <section><h2>Przypomnienia</h2><div class="list">${rem.map(r=>`<div class="item"><div class="grow"><div class="${r.late?'late':''}"><b>${esc(r.title)}</b></div><div class="mute">${esc(r.text)}</div><div class="acts">${r.order?`<button data-order="${esc(r.order)}">Otwórz zamówienie</button>`:`<button data-msg="${esc(r.client)}">Przygotuj wiadomość</button><button data-done="${esc(r.key)}">Załatwione</button>`}</div></div></div>`).join('')||'<div class="empty">Wszystko załatwione.</div>'}</div></section></div>`},
+ orders(){
+  const q=filter.q.toLowerCase();
+  const l=db.orders.filter(o=>(filter.st==='all'||(filter.st==='open'?!CLOSED.includes(o.status):o.status===filter.st))&&(o.item+' '+client(o.clientId).name).toLowerCase().includes(q)).sort(byDate);
+  return `<div class="head"><h1>Zamówienia</h1><button class="main" data-new="order">Dodaj zamówienie</button></div>
+  <div class="tools"><input id="oq" type="search" placeholder="Szukaj po kliencie lub produkcie" aria-label="Szukaj zamówienia" value="${esc(filter.q)}"><select id="ost" aria-label="Filtr statusu">${[['open','W toku'],['all','Wszystkie'],...STATUSES.map(s=>[s,s])].map(([v,n])=>`<option value="${v}"${v===filter.st?' selected':''}>${n}</option>`).join('')}</select></div>
+  <div class="scroll"><table><thead><tr><th>Termin</th><th>Zamówienie</th><th>Klient</th><th>Status</th><th class="num">Cena</th></tr></thead><tbody>${l.map(o=>`<tr><td class="${o.date<plus(0)&&!CLOSED.includes(o.status)?'late':''}">${short(o.date)} ${esc(o.time)}</td><td><button class="link" data-order="${esc(o.id)}">${esc(o.item)}</button></td><td>${esc(client(o.clientId).name)}</td><td>${statusSelect(o)}</td><td class="num">${money(o.price)}</td></tr>`).join('')||'<tr><td colspan="5" class="empty">Brak zamówień dla tego filtra.</td></tr>'}</tbody></table></div>`},
+ clients(){
+  const q=clientQ.toLowerCase();
+  const l=db.clients.filter(c=>(c.name+' '+c.phone+' '+c.email).toLowerCase().includes(q)).sort((a,b)=>a.name.localeCompare(b.name,'pl'));
+  return `<div class="head"><h1>Klienci</h1><button class="main" data-new="client">Dodaj klienta</button></div>
+  <div class="tools"><input id="cq" type="search" placeholder="Szukaj po nazwie, telefonie lub e-mailu" aria-label="Szukaj klienta" value="${esc(clientQ)}"></div>
+  <div class="scroll"><table><thead><tr><th>Klient</th><th>Kontakt</th><th>Okazja</th><th>Uwagi</th><th class="num">Zamówienia</th><th class="num">Razem</th></tr></thead><tbody>${l.map(c=>{const os=db.orders.filter(o=>o.clientId===c.id&&o.status!=='Anulowane');return `<tr><td><button class="link" data-client="${esc(c.id)}">${esc(c.name)}</button></td><td>${esc(c.phone)}<div class="mute">${esc(c.email)}</div></td><td>${c.occDate?`${esc(c.occName||'Okazja')}<div class="mute">${short(nextOccasion(c.occDate))}</div>`:'–'}</td><td>${esc(c.notes)||'–'}</td><td class="num">${os.length}</td><td class="num">${money(os.reduce((s,o)=>s+o.price,0))}</td></tr>`}).join('')||'<tr><td colspan="6" class="empty">Nie znaleziono klientów.</td></tr>'}</tbody></table></div>`},
+ data(){return `<div class="head"><h1>Dane</h1></div><p style="max-width:62ch">Dane są zapisane tylko w tej przeglądarce. Wyczyszczenie danych przeglądarki je usunie, dlatego regularnie pobieraj kopię.</p>
+  <div class="list"><div class="item"><div class="grow"><b>Zamówienia do Excela</b><div class="mute">Plik CSV ze wszystkimi zamówieniami.</div></div><button id="csv">Pobierz CSV</button></div>
+  <div class="item"><div class="grow"><b>Kopia zapasowa</b><div class="mute">Klienci, zamówienia i załatwione przypomnienia.</div></div><button id="backup">Pobierz kopię</button></div>
+  <div class="item"><div class="grow"><b>Wczytanie kopii</b><div class="mute">Zastępuje obecne dane zawartością pliku.</div></div><button id="restore">Wybierz plik</button><input id="file" type="file" accept=".json,application/json" hidden></div>
+  <div class="item"><div class="grow"><b>Dane przykładowe</b><div class="mute">Zastępuje obecne dane zmyślonymi klientami do pokazu.</div></div><button id="demo" class="danger">Przywróć przykład</button></div></div>`}
+};
+function render(){
+  document.querySelectorAll('nav button').forEach(b=>b.dataset.view===view?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
+  $('#app').innerHTML=views[view]();
+}
+// ---------- Okna ----------
+const field=(l,n,v,t='text',x='')=>`<label>${l}<input name="${n}" type="${t}" value="${esc(v)}" ${x}></label>`;
+function open(html){$('#dlg').innerHTML=html;$('#dlg').showModal()}
+function orderForm(id){
+  const o=db.orders.find(x=>x.id===id)||{date:plus(1),status:'Nowe'};
+  if(!db.clients.length){toast('Najpierw dodaj klienta.');return clientForm()}
+  open(`<form data-form="order" data-id="${esc(o.id||'')}"><h2 id="dlgTitle">${o.id?'Zamówienie':'Nowe zamówienie'}</h2><div class="form">
+  <label class="full">Klient<select name="clientId">${[...db.clients].sort((a,b)=>a.name.localeCompare(b.name,'pl')).map(c=>`<option value="${esc(c.id)}"${c.id===o.clientId?' selected':''}>${esc(c.name)}</option>`).join('')}</select></label>
+  ${field('Co zamówiono','item',o.item,'text','required')}${field('Cena (zł)','price',o.price,'number','min="0" step="0.01" required')}${field('Data dostawy','date',o.date,'date','required')}${field('Godzina','time',o.time,'time')}
+  ${field('Adres (jeśli inny niż klienta)','address',o.address)}<label>Status<select name="status">${STATUSES.map(s=>`<option${s===o.status?' selected':''}>${s}</option>`).join('')}</select></label>
+  <label class="full">Uwagi<textarea name="notes" rows="2">${esc(o.notes)}</textarea></label></div>${foot(o.id)}</form>`)}
+function clientForm(id){
+  const c=client(id)||{};
+  open(`<form data-form="client" data-id="${esc(c.id||'')}"><h2 id="dlgTitle">${c.id?'Klient':'Nowy klient'}</h2><div class="form">
+  ${field('Nazwa lub imię i nazwisko','name',c.name,'text','required')}${field('Telefon','phone',c.phone,'tel')}${field('E-mail','email',c.email,'email')}${field('Adres','address',c.address)}
+  ${field('Okazja (np. urodziny żony)','occName',c.occName)}${field('Data okazji','occDate',c.occDate,'date')}
+  <label class="full">Uwagi<textarea name="notes" rows="3">${esc(c.notes)}</textarea></label></div>${c.id?'<p class="mute">Usunięcie klienta usuwa też jego zamówienia.</p>':''}${foot(c.id)}</form>`)}
+const foot=id=>`<p id="err" role="alert"></p><div class="foot">${id?'<button type="button" class="danger" data-del>Usuń</button>':''}<button type="button" data-close>Anuluj</button><button class="main">Zapisz</button></div>`;
+function msgDialog(id){const c=client(id);
+  open(`<h2 id="dlgTitle">Wiadomość: ${esc(c.name)}</h2><div class="form"><label class="full">Gotowa treść<textarea id="m1" rows="5">${esc(message(c))}</textarea></label><div class="full"><button data-copy="m1">Kopiuj wiadomość</button></div>
+  <label class="full">Prompt do Claude lub ChatGPT<textarea id="m2" rows="8">${esc(prompt(c))}</textarea></label><div class="full"><button data-copy="m2">Kopiuj prompt</button><p class="mute">Prompt nie dodaje nazwiska, telefonu ani adresu. Sprawdź, czy nie ma ich w uwagach.</p></div></div><div class="foot"><button data-close>Zamknij</button></div>`)}
+let tt;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),2600)}
+function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+function csv(){
+  // apostrof chroni przed uruchomieniem formuły w Excelu
+  const q=v=>{v=String(v);if(/^[=+\-@\t\r]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'};
+  return '\ufeff'+[['Data','Godzina','Klient','Zamówienie','Status','Cena'],...[...db.orders].sort(byDate).map(o=>[o.date,o.time,client(o.clientId).name,o.item,o.status,String(o.price).replace('.',',')])].map(r=>r.map(q).join(';')).join('\r\n')}
+// drugie kliknięcie potwierdza czynność, której nie da się cofnąć
+function sure(b,fn){if(b.dataset.sure)return fn();b.dataset.sure=1;const old=b.textContent;b.textContent='Na pewno? Kliknij ponownie';setTimeout(()=>{delete b.dataset.sure;b.textContent=old},4000)}
+
+// ---------- Zdarzenia ----------
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+  if(d.view){view=d.view;render()}
+  else if(d.new)d.new==='order'?orderForm():clientForm();
+  else if(d.order)orderForm(d.order);
+  else if(d.client)clientForm(d.client);
+  else if(d.msg)msgDialog(d.msg);
+  else if(d.done){db.done[d.done]=true;save();toast('Przypomnienie załatwione')}
+  else if('close' in d)$('#dlg').close();
+  else if(d.copy){const t=$('#'+d.copy);try{await navigator.clipboard.writeText(t.value);toast('Skopiowano')}catch(x){t.focus();t.select();toast('Naciśnij Ctrl+C, aby skopiować')}}
+  else if('del' in d)sure(b,()=>{const f=b.closest('form'),id=f.dataset.id;
+    if(f.dataset.form==='order')db.orders=db.orders.filter(o=>o.id!==id);
+    else{db.clients=db.clients.filter(c=>c.id!==id);db.orders=db.orders.filter(o=>o.clientId!==id)}
+    $('#dlg').close();save();toast('Usunięto')});
+  else if(b.id==='csv')download('zamowienia.csv',csv(),'text/csv;charset=utf-8');
+  else if(b.id==='backup')download(`mini-crm-${plus(0)}.json`,JSON.stringify(db,null,2),'application/json');
+  else if(b.id==='restore')$('#file').click();
+  else if(b.id==='demo')sure(b,()=>{db=demo();save();toast('Wczytano dane przykładowe')});
+});
+document.addEventListener('submit',e=>{
+  e.preventDefault();const f=e.target,v=Object.fromEntries(new FormData(f));for(const k in v)v[k]=v[k].trim();
+  const isO=f.dataset.form==='order',list=isO?db.orders:db.clients;
+  if(isO?!v.item:!v.name){$('#err').textContent=isO?'Wpisz, co zamówiono.':'Wpisz nazwę klienta.';return}
+  if(isO)v.price=Number(v.price);
+  const old=list.find(x=>x.id===f.dataset.id);
+  if(old)Object.assign(old,v);else list.push({id:uid(),...v});
+  $('#dlg').close();save();toast('Zapisano');
+});
+document.addEventListener('change',async e=>{
+  const t=e.target;
+  if(t.dataset.status){db.orders.find(o=>o.id===t.dataset.status).status=t.value;save();toast('Zmieniono status')}
+  else if(t.id==='ost'){filter.st=t.value;render();$('#ost').focus()}
+  else if(t.id==='file'&&t.files[0]){try{db=clean(JSON.parse(await t.files[0].text()));save();toast('Wczytano kopię')}catch(x){toast('Nie wczytano: plik nie jest kopią z tego CRM-u.')}t.value=''}
+});
+document.addEventListener('input',e=>{
+  const t=e.target;if(t.id!=='oq'&&t.id!=='cq')return;
+  if(t.id==='oq')filter.q=t.value;else clientQ=t.value;
+  const p=t.selectionStart;render();const n=$('#'+t.id);n.focus();n.setSelectionRange(p,p);
+});
+render();
+</script>
+</body>
+</html>
